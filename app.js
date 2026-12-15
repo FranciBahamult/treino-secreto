@@ -1,21 +1,27 @@
 /**
  * Treino Secreto - Melhores do Ano 2026
  * Supabase: Auth (Google) + tabelas + Storage.
+ * Suporta votação geral e votação por academia.
  */
 (function () {
   'use strict';
 
-  const POLL = 'melhores-2026';
+  const POLL_GERAL = 'melhores-2026';
   const BUCKET = 'candidatos-fotos';
   const config = window.TREINO_SECRETO_SUPABASE || {};
 
   const state = {
     client: null,
     user: null,
+    scope: 'geral', // 'geral' | 'academia'
+    academias: [],
+    selectedAcademiaId: null,
+    academySearch: '',
     candidatos: [],
     counts: {},      // candidato_id -> total
     myVote: null,    // { voto_id, candidato_id, created_at } | null
-    loading: false
+    loading: false,
+    dataSeq: 0       // evita respostas antigas sobrescreverem a votação atual
   };
 
   const dom = {
@@ -38,13 +44,43 @@
       votar: document.getElementById('screen-votar')
     },
 
+    // scope / academia
+    btnScopeGeral: document.getElementById('btn-scope-geral'),
+    btnScopeAcademia: document.getElementById('btn-scope-academia'),
+    academyPanel: document.getElementById('academy-panel'),
+    academySearch: document.getElementById('academy-search'),
+    academyList: document.getElementById('academy-list'),
+    academySelectedHint: document.getElementById('academy-selected-hint'),
+    academiasCount: document.getElementById('academias-count'),
+    hubContextText: document.getElementById('hub-context-text'),
+    hubCandidatosDesc: document.getElementById('hub-candidatos-desc'),
+    hubVotarDesc: document.getElementById('hub-votar-desc'),
+
+    formAcademia: document.getElementById('form-academia'),
+    acadNome: document.getElementById('acad-nome'),
+    acadCidade: document.getElementById('acad-cidade'),
+    acadEstado: document.getElementById('acad-estado'),
+    acadFoto: document.getElementById('acad-foto'),
+    acadFotoPreviewWrap: document.getElementById('acad-foto-preview-wrap'),
+    acadFotoPreview: document.getElementById('acad-foto-preview'),
+    btnRemoveAcadFoto: document.getElementById('btn-remove-acad-foto'),
+    acadFeedback: document.getElementById('acad-feedback'),
+    btnSalvarAcademia: document.getElementById('btn-salvar-academia'),
+
+    // candidatos
     candidatosList: document.getElementById('candidatos-list'),
     candidatosCount: document.getElementById('candidatos-count'),
+    candidatosContextText: document.getElementById('candidatos-context-text'),
+    candidatosScreenDesc: document.getElementById('candidatos-screen-desc'),
+    btnChangeScopeCandidatos: document.getElementById('btn-change-scope-candidatos'),
     formCandidato: document.getElementById('form-candidato'),
     candNome: document.getElementById('cand-nome'),
     candApelido: document.getElementById('cand-apelido'),
     candModalidade: document.getElementById('cand-modalidade'),
     candAcademia: document.getElementById('cand-academia'),
+    fieldCandAcademia: document.getElementById('field-cand-academia'),
+    candAcademiaLock: document.getElementById('cand-academia-lock'),
+    candFormHint: document.getElementById('cand-form-hint'),
     candFoto: document.getElementById('cand-foto'),
     fotoPreviewWrap: document.getElementById('foto-preview-wrap'),
     fotoPreview: document.getElementById('foto-preview'),
@@ -52,8 +88,12 @@
     candFeedback: document.getElementById('cand-feedback'),
     btnSalvarCandidato: document.getElementById('btn-salvar-candidato'),
 
+    // votar
     voteStatus: document.getElementById('vote-status'),
-    votarList: document.getElementById('votar-list')
+    votarList: document.getElementById('votar-list'),
+    votarContextText: document.getElementById('votar-context-text'),
+    votarScreenDesc: document.getElementById('votar-screen-desc'),
+    btnChangeScopeVotar: document.getElementById('btn-change-scope-votar')
   };
 
   // ------------------------------------
@@ -89,6 +129,12 @@
 
   function friendlyError(err) {
     const msg = String((err && (err.message || err.details || err.hint)) || '').trim();
+    if (/relation .*ts_academias.* does not exist/i.test(msg)) {
+      return 'a tabela de academias não existe ainda. Rode o supabase-setup.sql atualizado no Supabase.';
+    }
+    if (/column .*academia_id.* does not exist/i.test(msg)) {
+      return 'o banco está desatualizado (falta academia_id). Rode o supabase-setup.sql atualizado no Supabase.';
+    }
     return msg || 'erro desconhecido.';
   }
 
@@ -112,6 +158,34 @@
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return '';
     return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function isAcademiaScope() {
+    return state.scope === 'academia';
+  }
+
+  function getSelectedAcademia() {
+    if (!state.selectedAcademiaId) return null;
+    return state.academias.find(function (a) { return a.id === state.selectedAcademiaId; }) || null;
+  }
+
+  function getCurrentPoll() {
+    if (isAcademiaScope() && state.selectedAcademiaId) return 'academia-' + state.selectedAcademiaId;
+    return POLL_GERAL;
+  }
+
+  function getScopeLabel() {
+    if (isAcademiaScope()) {
+      const acad = getSelectedAcademia();
+      return acad ? ('Votação por Academia: ' + acad.nome) : 'Votação por Academia (selecione uma academia)';
+    }
+    return 'Votação Geral (todos os atletas)';
+  }
+
+  function getVisibleCandidatos() {
+    if (!isAcademiaScope()) return state.candidatos.slice();
+    if (!state.selectedAcademiaId) return [];
+    return state.candidatos.filter(function (c) { return c.academia_id === state.selectedAcademiaId; });
   }
 
   // ------------------------------------
@@ -204,10 +278,26 @@
     if (ok) await signInWithGoogle();
     return false;
   }
-
   // ------------------------------------
   // Dados
   // ------------------------------------
+  async function loadAcademias() {
+    if (!state.client) {
+      state.academias = [];
+      return;
+    }
+    const { data, error } = await state.client
+      .from('ts_academias')
+      .select('id, created_at, nome, cidade, estado, foto_url')
+      .order('nome', { ascending: true });
+    if (error) throw error;
+    state.academias = Array.isArray(data) ? data : [];
+    // Se a academia selecionada sumiu, limpa seleção
+    if (state.selectedAcademiaId && !state.academias.some(function (a) { return a.id === state.selectedAcademiaId; })) {
+      state.selectedAcademiaId = null;
+    }
+  }
+
   async function loadCandidatos() {
     if (!state.client) {
       state.candidatos = [];
@@ -215,7 +305,7 @@
     }
     const { data, error } = await state.client
       .from('ts_candidatos')
-      .select('id, created_at, nome, apelido, modalidade, academia, foto_url')
+      .select('id, created_at, nome, apelido, modalidade, academia, academia_id, foto_url')
       .order('apelido', { ascending: true });
     if (error) throw error;
     state.candidatos = Array.isArray(data) ? data : [];
@@ -226,7 +316,8 @@
       state.counts = {};
       return;
     }
-    const { data, error } = await state.client.rpc('ts_contagem_votos', { p_enquete: POLL });
+    const poll = getCurrentPoll();
+    const { data, error } = await state.client.rpc('ts_contagem_votos', { p_enquete: poll });
     if (error) throw error;
     const map = {};
     (Array.isArray(data) ? data : []).forEach(function (row) {
@@ -238,7 +329,8 @@
   async function loadMyVote() {
     state.myVote = null;
     if (!state.client || !state.user) return;
-    const { data, error } = await state.client.rpc('ts_meu_voto', { p_enquete: POLL });
+    const poll = getCurrentPoll();
+    const { data, error } = await state.client.rpc('ts_meu_voto', { p_enquete: poll });
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
     state.myVote = row && row.candidato_id ? row : null;
@@ -246,18 +338,39 @@
 
   async function refreshAll() {
     if (!state.client || state.loading) return;
+    const seq = ++state.dataSeq;
     state.loading = true;
     try {
-      await Promise.all([loadCandidatos(), loadCounts(), loadMyVote()]);
-      renderCandidatos();
-      renderVotar();
+      await Promise.all([loadAcademias(), loadCandidatos(), loadCounts(), loadMyVote()]);
+      if (seq !== state.dataSeq) return;
+      renderAll();
     } catch (err) {
+      if (seq !== state.dataSeq) return;
       console.error('[treino-secreto] refreshAll', err);
       dom.candidatosList.innerHTML = '<p class="empty">Erro ao carregar: ' + escapeHtml(friendlyError(err)) + '</p>';
       dom.votarList.innerHTML = '<p class="empty">Erro ao carregar: ' + escapeHtml(friendlyError(err)) + '</p>';
-      setVoteStatus('Não foi possível carregar a votação. Verifique a configuração do Supabase.', 'warn');
+      setVoteStatus('Não foi possível carregar a votação. ' + escapeHtml(friendlyError(err)), 'warn');
     } finally {
-      state.loading = false;
+      if (seq === state.dataSeq) state.loading = false;
+    }
+  }
+
+  async function refreshVoteData() {
+    if (!state.client || state.loading) return;
+    const seq = ++state.dataSeq;
+    state.loading = true;
+    try {
+      await Promise.all([loadCounts(), loadMyVote()]);
+      if (seq !== state.dataSeq) return;
+      renderCandidatos();
+      renderVotar();
+      updateScopeUI();
+    } catch (err) {
+      if (seq !== state.dataSeq) return;
+      console.error('[treino-secreto] refreshVoteData', err);
+      setVoteStatus('Não foi possível carregar a votação. ' + escapeHtml(friendlyError(err)), 'warn');
+    } finally {
+      if (seq === state.dataSeq) state.loading = false;
     }
   }
 
@@ -284,11 +397,123 @@
     return tags.length ? '<div class="cand-meta">' + tags.join('') + '</div>' : '';
   }
 
+  function academyMetaText(a) {
+    const parts = [];
+    if (a.cidade) parts.push(a.cidade);
+    if (a.estado) parts.push(a.estado);
+    return parts.join(' / ');
+  }
+
+  function renderAcademias() {
+    const list = state.academias.slice();
+    dom.academiasCount.textContent = String(list.length);
+
+    const q = normalizeText(state.academySearch).toLowerCase();
+    const filtered = !q ? list : list.filter(function (a) {
+      const hay = (String(a.nome || '') + ' ' + String(a.cidade || '') + ' ' + String(a.estado || '')).toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+
+    if (!filtered.length) {
+      const msg = list.length ? 'Nenhuma academia encontrada para essa busca.' : 'Nenhuma academia cadastrada ainda. Cadastre a primeira!';
+      dom.academyList.innerHTML = '<p class="empty">' + escapeHtml(msg) + '</p>';
+    } else {
+      dom.academyList.innerHTML = filtered.map(function (a) {
+        const selected = state.selectedAcademiaId === a.id;
+        const meta = academyMetaText(a);
+        const initial = (a.nome || '?').trim().charAt(0).toUpperCase() || '?';
+        const logo = a.foto_url
+          ? '<img class="academy-item-logo" src="' + escapeHtml(a.foto_url) + '" alt="Logo de ' + escapeHtml(a.nome) + '" loading="lazy">'
+          : '<div class="academy-item-logo-placeholder" aria-hidden="true">' + escapeHtml(initial) + '</div>';
+        return '<button type="button" class="academy-item' + (selected ? ' is-selected' : '') + '" data-academia-id="' + escapeHtml(a.id) + '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
+          logo +
+          '<div class="academy-item-body">' +
+            '<p class="academy-item-name">' + escapeHtml(a.nome) + '</p>' +
+            (meta ? '<p class="academy-item-meta">' + escapeHtml(meta) + '</p>' : '') +
+          '</div>' +
+          (selected ? '<span class="academy-item-check">Selecionada</span>' : '') +
+        '</button>';
+      }).join('');
+    }
+
+    const selected = getSelectedAcademia();
+    if (selected) {
+      const meta = academyMetaText(selected);
+      dom.academySelectedHint.innerHTML = 'Academia selecionada: <strong>' + escapeHtml(selected.nome) + '</strong>' + (meta ? ' <span class="muted">(' + escapeHtml(meta) + ')</span>' : '');
+    } else if (isAcademiaScope()) {
+      dom.academySelectedHint.textContent = 'Selecione uma academia para ver os candidatos e votar.';
+    } else {
+      dom.academySelectedHint.textContent = '';
+    }
+  }
+
+  function updateScopeUI() {
+    const geral = !isAcademiaScope();
+    dom.btnScopeGeral.classList.toggle('is-active', geral);
+    dom.btnScopeAcademia.classList.toggle('is-active', !geral);
+    dom.btnScopeGeral.setAttribute('aria-selected', geral ? 'true' : 'false');
+    dom.btnScopeAcademia.setAttribute('aria-selected', !geral ? 'true' : 'false');
+    dom.academyPanel.hidden = geral;
+
+    const label = getScopeLabel();
+    dom.hubContextText.textContent = label;
+    dom.candidatosContextText.textContent = label;
+    dom.votarContextText.textContent = label;
+
+    if (isAcademiaScope()) {
+      const acad = getSelectedAcademia();
+      dom.hubCandidatosDesc.textContent = acad
+        ? 'Veja e cadastre candidatos da academia ' + acad.nome + '.'
+        : 'Selecione uma academia para ver e cadastrar seus candidatos.';
+      dom.hubVotarDesc.textContent = acad
+        ? 'Vote no melhor atleta da academia ' + acad.nome + ' (1 voto por conta).'
+        : 'Selecione uma academia para votar nos atletas dela.';
+      dom.candidatosScreenDesc.textContent = acad
+        ? 'Candidatos da academia ' + acad.nome + '.'
+        : 'Selecione uma academia no hub para ver os candidatos.';
+      dom.votarScreenDesc.innerHTML = acad
+        ? 'Escolha um candidato da academia <strong>' + escapeHtml(acad.nome) + '</strong>. <strong>1 voto por conta Google.</strong>'
+        : 'Selecione uma academia no hub para votar.';
+
+      // Form de candidato: vinculado à academia selecionada
+      if (acad) {
+        dom.fieldCandAcademia.hidden = true;
+        dom.candAcademia.value = acad.nome;
+        dom.candAcademiaLock.hidden = false;
+        dom.candAcademiaLock.innerHTML = 'Este candidato será vinculado à academia: <strong>' + escapeHtml(acad.nome) + '</strong>';
+        dom.candFormHint.textContent = 'Entre com sua conta Google para cadastrar. O candidato será vinculado à academia selecionada.';
+        dom.btnSalvarCandidato.disabled = false;
+      } else {
+        dom.fieldCandAcademia.hidden = true;
+        dom.candAcademia.value = '';
+        dom.candAcademiaLock.hidden = false;
+        dom.candAcademiaLock.innerHTML = 'Selecione uma academia no hub para cadastrar candidatos nesta categoria.';
+        dom.candFormHint.textContent = 'Selecione uma academia no hub antes de cadastrar um candidato nesta categoria.';
+        dom.btnSalvarCandidato.disabled = true;
+      }
+    } else {
+      dom.hubCandidatosDesc.textContent = 'Veja a lista e cadastre novos candidatos.';
+      dom.hubVotarDesc.textContent = 'Escolha seu favorito (1 voto por conta Google).';
+      dom.candidatosScreenDesc.textContent = 'Lista de candidatos cadastrados pela comunidade.';
+      dom.votarScreenDesc.innerHTML = 'Escolha um candidato. <strong>1 voto por conta Google.</strong>';
+      dom.fieldCandAcademia.hidden = false;
+      dom.candAcademiaLock.hidden = true;
+      dom.candAcademiaLock.textContent = '';
+      dom.candFormHint.textContent = 'Entre com sua conta Google para cadastrar. O apelido é obrigatório.';
+      dom.btnSalvarCandidato.disabled = false;
+    }
+  }
+
   function renderCandidatos() {
-    const list = state.candidatos;
+    const list = getVisibleCandidatos();
     dom.candidatosCount.textContent = String(list.length);
     if (!list.length) {
-      dom.candidatosList.innerHTML = '<p class="empty">Nenhum candidato cadastrado ainda. Seja o primeiro!</p>';
+      const msg = isAcademiaScope()
+        ? (state.selectedAcademiaId
+            ? 'Nenhum candidato cadastrado nesta academia ainda. Seja o primeiro!'
+            : 'Selecione uma academia para ver seus candidatos.')
+        : 'Nenhum candidato cadastrado ainda. Seja o primeiro!';
+      dom.candidatosList.innerHTML = '<p class="empty">' + escapeHtml(msg) + '</p>';
       return;
     }
     dom.candidatosList.innerHTML = list.map(function (c) {
@@ -310,7 +535,7 @@
   }
 
   function renderVotar() {
-    const list = state.candidatos.slice().sort(function (a, b) {
+    const list = getVisibleCandidatos().slice().sort(function (a, b) {
       const va = Number(state.counts[a.id]) || 0;
       const vb = Number(state.counts[b.id]) || 0;
       if (vb !== va) return vb - va;
@@ -319,19 +544,26 @@
 
     if (!state.client) {
       setVoteStatus('Configure o Supabase em supabase-config.js para carregar candidatos e votar.', 'warn');
+    } else if (isAcademiaScope() && !state.selectedAcademiaId) {
+      setVoteStatus('Selecione uma academia no hub para votar na votação dela.', 'warn');
     } else if (!state.user) {
-      setVoteStatus('Entre com sua conta Google para votar. É permitido apenas 1 voto por conta.', 'warn');
+      setVoteStatus('Entre com sua conta Google para votar. É permitido apenas 1 voto por conta nesta votação.', 'warn');
     } else if (state.myVote) {
-      const voted = state.candidatos.find(function (c) { return c.id === state.myVote.candidato_id; });
+      const voted = list.find(function (c) { return c.id === state.myVote.candidato_id; });
       const nome = voted ? voted.apelido : 'seu candidato';
       const quando = fmtDate(state.myVote.created_at);
-      setVoteStatus('Você já votou em "' + nome + '"' + (quando ? ' (' + quando + ')' : '') + '. Cada conta Google pode votar apenas uma vez.', 'voted');
+      setVoteStatus('Você já votou em "' + nome + '"' + (quando ? ' (' + quando + ')' : '') + '. Cada conta Google pode votar apenas uma vez nesta votação.', 'voted');
     } else {
-      setVoteStatus('Você ainda não votou. Escolha seu candidato — o voto é único por conta Google.', '');
+      setVoteStatus('Você ainda não votou nesta votação. Escolha seu candidato — o voto é único por conta Google.', '');
     }
 
     if (!list.length) {
-      dom.votarList.innerHTML = '<p class="empty">Nenhum candidato cadastrado ainda. Cadastre um candidato na aba "Candidatos".</p>';
+      const msg = isAcademiaScope()
+        ? (state.selectedAcademiaId
+            ? 'Nenhum candidato cadastrado nesta academia ainda. Cadastre um na aba "Candidatos".'
+            : 'Selecione uma academia no hub para ver os candidatos.')
+        : 'Nenhum candidato cadastrado ainda. Cadastre um candidato na aba "Candidatos".';
+      dom.votarList.innerHTML = '<p class="empty">' + escapeHtml(msg) + '</p>';
       return;
     }
 
@@ -371,8 +603,120 @@
     }).join('');
   }
 
+  function renderAll() {
+    renderAcademias();
+    updateScopeUI();
+    renderCandidatos();
+    renderVotar();
+  }
+
   // ------------------------------------
-  // Ações
+  // Ações: academia
+  // ------------------------------------
+  function selectAcademia(id) {
+    if (state.selectedAcademiaId === id) return;
+    state.selectedAcademiaId = id;
+    state.counts = {};
+    state.myVote = null;
+    renderAcademias();
+    updateScopeUI();
+    renderCandidatos();
+    renderVotar();
+    refreshVoteData();
+  }
+
+  function setScope(scope) {
+    if (state.scope === scope) return;
+    state.scope = scope;
+    state.counts = {};
+    state.myVote = null;
+    renderAcademias();
+    updateScopeUI();
+    renderCandidatos();
+    renderVotar();
+    refreshVoteData();
+  }
+
+  async function handleSaveAcademia(event) {
+    event.preventDefault();
+    setFeedback(dom.acadFeedback, '');
+
+    if (!state.client) {
+      setFeedback(dom.acadFeedback, 'Configure o Supabase em supabase-config.js antes de cadastrar.', 'error');
+      return;
+    }
+    if (!state.user) {
+      setFeedback(dom.acadFeedback, 'Entre com sua conta Google para cadastrar uma academia.', 'error');
+      await ensureLoggedIn();
+      return;
+    }
+
+    const nome = normalizeText(dom.acadNome.value);
+    const cidade = normalizeText(dom.acadCidade.value);
+    const estado = normalizeText(dom.acadEstado.value);
+    const file = dom.acadFoto.files && dom.acadFoto.files[0];
+
+    if (!nome) {
+      setFeedback(dom.acadFeedback, 'O nome da academia é obrigatório.', 'error');
+      dom.acadNome.focus();
+      return;
+    }
+    if (nome.length < 2) {
+      setFeedback(dom.acadFeedback, 'O nome deve ter pelo menos 2 caracteres.', 'error');
+      dom.acadNome.focus();
+      return;
+    }
+
+    dom.btnSalvarAcademia.disabled = true;
+    dom.btnSalvarAcademia.textContent = 'Salvando...';
+
+    try {
+      let fotoUrl = null;
+      if (file) {
+        if (!file.type || !file.type.startsWith('image/')) {
+          throw new Error('Selecione um arquivo de imagem válido.');
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          throw new Error('A logo/foto deve ter no máximo 5 MB.');
+        }
+        const ext = fileExt(file.name);
+        const path = state.user.id + '/' + Date.now() + '-academia-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+        const { error: uploadError } = await state.client.storage
+          .from(BUCKET)
+          .upload(path, file, { upsert: false, contentType: file.type });
+        if (uploadError) throw uploadError;
+        const { data: pub } = state.client.storage.from(BUCKET).getPublicUrl(path);
+        fotoUrl = pub && pub.publicUrl ? pub.publicUrl : null;
+      }
+
+      const payload = {
+        user_id: state.user.id,
+        nome: nome,
+        cidade: cidade || null,
+        estado: estado || null,
+        foto_url: fotoUrl
+      };
+
+      const { error } = await state.client.from('ts_academias').insert(payload);
+      if (error) throw error;
+
+      dom.formAcademia.reset();
+      clearAcadFotoPreview();
+      setFeedback(dom.acadFeedback, 'Academia cadastrada com sucesso! Selecione-a na lista.', 'success');
+      await loadAcademias();
+      renderAcademias();
+      updateScopeUI();
+    } catch (err) {
+      console.error('[treino-secreto] salvar academia', err);
+      setFeedback(dom.acadFeedback, 'Não foi possível cadastrar: ' + friendlyError(err), 'error');
+    } finally {
+      dom.btnSalvarAcademia.disabled = false;
+      dom.btnSalvarAcademia.textContent = 'Cadastrar academia';
+    }
+  }
+
+  // ------------------------------------
+  // Ações: candidato / voto
   // ------------------------------------
   async function handleSaveCandidato(event) {
     event.preventDefault();
@@ -387,11 +731,15 @@
       await ensureLoggedIn();
       return;
     }
+    if (isAcademiaScope() && !state.selectedAcademiaId) {
+      setFeedback(dom.candFeedback, 'Selecione uma academia no hub antes de cadastrar.', 'error');
+      return;
+    }
 
     const nome = normalizeText(dom.candNome.value);
     const apelido = normalizeText(dom.candApelido.value);
     const modalidade = normalizeText(dom.candModalidade.value);
-    const academia = normalizeText(dom.candAcademia.value);
+    const academiaDigitada = normalizeText(dom.candAcademia.value);
     const file = dom.candFoto.files && dom.candFoto.files[0];
 
     if (!apelido) {
@@ -427,12 +775,14 @@
         fotoUrl = pub && pub.publicUrl ? pub.publicUrl : null;
       }
 
+      const selected = isAcademiaScope() ? getSelectedAcademia() : null;
       const payload = {
         user_id: state.user.id,
         nome: nome || null,
         apelido: apelido,
         modalidade: modalidade || null,
-        academia: academia || null,
+        academia: selected ? selected.nome : (academiaDigitada || null),
+        academia_id: selected ? selected.id : null,
         foto_url: fotoUrl
       };
 
@@ -443,10 +793,12 @@
       clearFotoPreview();
       setFeedback(dom.candFeedback, 'Candidato cadastrado com sucesso!', 'success');
       await refreshAll();
+      updateScopeUI();
     } catch (err) {
       console.error('[treino-secreto] salvar candidato', err);
       setFeedback(dom.candFeedback, 'Não foi possível cadastrar: ' + friendlyError(err), 'error');
     } finally {
+      updateScopeUI();
       dom.btnSalvarCandidato.disabled = false;
       dom.btnSalvarCandidato.textContent = 'Cadastrar candidato';
     }
@@ -461,15 +813,22 @@
       await ensureLoggedIn();
       return;
     }
+    if (isAcademiaScope() && !state.selectedAcademiaId) {
+      setVoteStatus('Selecione uma academia no hub para votar.', 'warn');
+      return;
+    }
     if (state.myVote) {
-      setVoteStatus('Você já votou. Cada conta Google pode votar apenas uma vez.', 'voted');
+      setVoteStatus('Você já votou nesta votação. Cada conta Google pode votar apenas uma vez.', 'voted');
       renderVotar();
       return;
     }
 
     const candidato = state.candidatos.find(function (c) { return c.id === candidatoId; });
     const nome = candidato ? candidato.apelido : 'este candidato';
-    const ok = confirm('Confirmar seu voto em "' + nome + '"?\n\nAtenção: só é permitido 1 voto por conta Google e não será possível trocar depois.');
+    const poll = getCurrentPoll();
+    const acad = isAcademiaScope() ? getSelectedAcademia() : null;
+    const scopeName = acad ? (' da academia "' + acad.nome + '"') : ' geral';
+    const ok = confirm('Confirmar seu voto' + scopeName + ' em "' + nome + '"?\n\nAtenção: só é permitido 1 voto por conta Google nesta votação e não será possível trocar depois.');
     if (!ok) return;
 
     dom.votarList.querySelectorAll('[data-vote-id]').forEach(function (btn) { btn.disabled = true; });
@@ -478,7 +837,7 @@
       const { error } = await state.client.from('ts_votos').insert({
         user_id: state.user.id,
         candidato_id: candidatoId,
-        enquete: POLL
+        enquete: poll
       });
       if (error) throw error;
 
@@ -489,7 +848,7 @@
       if (isUniqueViolation(err)) {
         await loadMyVote();
         renderVotar();
-        setVoteStatus('Você já votou nesta enquete. Cada conta Google pode votar apenas uma vez.', 'voted');
+        setVoteStatus('Você já votou nesta votação. Cada conta Google pode votar apenas uma vez.', 'voted');
       } else {
         alert('Não foi possível registrar seu voto: ' + friendlyError(err));
         await refreshAll();
@@ -498,7 +857,7 @@
   }
 
   // ------------------------------------
-  // Foto preview
+  // Prévia de fotos
   // ------------------------------------
   function clearFotoPreview() {
     dom.candFoto.value = '';
@@ -525,6 +884,31 @@
     reader.readAsDataURL(file);
   }
 
+  function clearAcadFotoPreview() {
+    dom.acadFoto.value = '';
+    dom.acadFotoPreview.src = '';
+    dom.acadFotoPreviewWrap.hidden = true;
+  }
+
+  function handleAcadFotoChange() {
+    const file = dom.acadFoto.files && dom.acadFoto.files[0];
+    if (!file) {
+      clearAcadFotoPreview();
+      return;
+    }
+    if (!file.type || !file.type.startsWith('image/')) {
+      setFeedback(dom.acadFeedback, 'Selecione um arquivo de imagem.', 'error');
+      clearAcadFotoPreview();
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = function (e) {
+      dom.acadFotoPreview.src = String(e.target && e.target.result || '');
+      dom.acadFotoPreviewWrap.hidden = !dom.acadFotoPreview.src;
+    };
+    reader.readAsDataURL(file);
+  }
+
   // ------------------------------------
   // Bindings
   // ------------------------------------
@@ -532,10 +916,30 @@
     dom.btnBrandHome.addEventListener('click', function () { showScreen('home'); });
     dom.btnOpenMelhores.addEventListener('click', function () { showScreen('hub'); });
     dom.btnBackHome.addEventListener('click', function () { showScreen('home'); });
+
+    dom.btnScopeGeral.addEventListener('click', function () { setScope('geral'); });
+    dom.btnScopeAcademia.addEventListener('click', function () { setScope('academia'); });
+
+    dom.academySearch.addEventListener('input', function () {
+      state.academySearch = dom.academySearch.value;
+      renderAcademias();
+    });
+    dom.academyList.addEventListener('click', function (event) {
+      const btn = event.target.closest('[data-academia-id]');
+      if (!btn) return;
+      selectAcademia(btn.getAttribute('data-academia-id'));
+    });
+
+    dom.formAcademia.addEventListener('submit', handleSaveAcademia);
+    dom.acadFoto.addEventListener('change', handleAcadFotoChange);
+    dom.btnRemoveAcadFoto.addEventListener('click', clearAcadFotoPreview);
+
     dom.btnOpenCandidatos.addEventListener('click', function () { showScreen('candidatos'); renderCandidatos(); });
-    dom.btnOpenVotar.addEventListener('click', function () { showScreen('votar'); renderVotar(); refreshAll(); });
-    dom.btnBackHub1.addEventListener('click', function () { showScreen('hub'); });
-    dom.btnBackHub2.addEventListener('click', function () { showScreen('hub'); });
+    dom.btnOpenVotar.addEventListener('click', function () { showScreen('votar'); renderVotar(); refreshVoteData(); });
+    dom.btnBackHub1.addEventListener('click', function () { showScreen('hub'); renderAcademias(); updateScopeUI(); });
+    dom.btnBackHub2.addEventListener('click', function () { showScreen('hub'); renderAcademias(); updateScopeUI(); });
+    dom.btnChangeScopeCandidatos.addEventListener('click', function () { showScreen('hub'); });
+    dom.btnChangeScopeVotar.addEventListener('click', function () { showScreen('hub'); });
 
     dom.btnAuth.addEventListener('click', function () {
       if (dom.btnAuth.dataset.action === 'logout') signOut();
@@ -543,7 +947,7 @@
     });
 
     dom.btnRefreshCandidatos.addEventListener('click', refreshAll);
-    dom.btnRefreshVotos.addEventListener('click', refreshAll);
+    dom.btnRefreshVotos.addEventListener('click', refreshVoteData);
     dom.formCandidato.addEventListener('submit', handleSaveCandidato);
     dom.candFoto.addEventListener('change', handleFotoChange);
     dom.btnRemoveFoto.addEventListener('click', clearFotoPreview);
@@ -562,6 +966,7 @@
     bindEvents();
     showScreen('home');
     setVoteStatus('Carregando...', '');
+    updateScopeUI();
 
     state.client = createClient();
     if (!state.client) {
@@ -569,6 +974,7 @@
       dom.candidatosList.innerHTML = '<p class="empty">Configure o Supabase em <code>supabase-config.js</code> para ativar cadastro e votação.</p>';
       setVoteStatus('Configure o Supabase em supabase-config.js para carregar candidatos e votar.', 'warn');
       dom.votarList.innerHTML = '<p class="empty">Aguardando configuração do Supabase.</p>';
+      dom.academyList.innerHTML = '<p class="empty">Aguardando configuração do Supabase.</p>';
       return;
     }
 

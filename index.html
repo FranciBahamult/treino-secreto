@@ -48,109 +48,193 @@
         <h2 class="screen-title">Melhores do ano <span class="hero-accent">2026</span></h2>
         <p class="muted">Cadastre candidatos e vote no seu favorito. Para votar, use sua conta Google.</p>
 
-        <div class="hub-grid">
-          <button id="btn-open-candidatos" class="hub-card" type="button">
-            <span class="hub-icon" aria-hidden="true">🥊</span>
-            <span class="hub-card-title">Candidatos</span>
-            <span class="hub-card-desc">Veja a lista e cadastre novos candidatos.</span>
+        <div class="scope-switch" role="tablist" aria-label="Tipo de votação">
+          <button id="btn-scope-geral" class="scope-tab is-active" type="button" role="tab" aria-selected="true" data-scope="geral">
+            <span class="scope-tab-title">Votação Geral</span>
+            <span class="scope-tab-sub">Todos os atletas</span>
           </button>
-          <button id="btn-open-votar" class="hub-card hub-card-accent" type="button">
-            <span class="hub-icon" aria-hidden="true">🗳️</span>
-            <span class="hub-card-title">Votar</span>
-            <span class="hub-card-desc">Escolha seu favorito (1 voto por conta Google).</span>
+          <button id="btn-scope-academia" class="scope-tab" type="button" role="tab" aria-selected="false" data-scope="academia">
+            <span class="scope-tab-title">Votação por Academia</span>
+            <span class="scope-tab-sub">Atletas de uma academia específica</span>
           </button>
         </div>
-      </section>
 
-      <!-- CANDIDATOS -->
-      <section id="screen-candidatos" class="screen" hidden>
-        <button class="btn-back" id="btn-back-hub-1" type="button">← Voltar</button>
-        <div class="screen-head">
-          <div>
-            <p class="eyebrow">Melhores do ano 2026</p>
-            <h2 class="screen-title">Candidatos</h2>
-            <p class="muted">Lista de candidatos cadastrados pela comunidade.</p>
-          </div>
-          <button id="btn-refresh-candidatos" class="btn btn-ghost btn-small" type="button">Atualizar</button>
-        </div>
-
-        <div class="layout-two">
-          <div class="panel">
-            <div class="panel-head">
-              <h3 class="panel-title">Lista</h3>
-              <span id="candidatos-count" class="pill">0</span>
+        <div id="academy-panel" class="panel academy-panel" hidden>
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">Academia</h3>
+              <p class="muted small">Selecione uma academia para ver/cadastrar seus atletas e votar. Cada academia tem votação própria.</p>
             </div>
-            <div id="candidatos-list" class="candidatos-list">
-              <p class="empty">Carregando candidatos...</p>
-            </div>
+            <span id="academias-count" class="pill">0</span>
           </div>
 
-          <div class="panel">
-            <div class="panel-head">
-              <h3 class="panel-title">Cadastrar candidato</h3>
-            </div>
-            <p class="muted small">Entre com sua conta Google para cadastrar. O apelido é obrigatório.</p>
-            <form id="form-candidato" class="form" novalidate>
+          <div class="academy-layout">
+            <div class="academy-pick">
               <label class="field">
-                <span>Nome <span class="optional">(opcional)</span></span>
-                <input id="cand-nome" type="text" maxlength="80" placeholder="Nome completo">
+                <span>Buscar academia</span>
+                <input id="academy-search" type="text" maxlength="80" placeholder="Digite o nome da academia">
               </label>
-              <label class="field">
-                <span>Apelido <span class="required">*</span></span>
-                <input id="cand-apelido" type="text" maxlength="60" placeholder="Como é conhecido" required>
-              </label>
-              <label class="field">
-                <span>Modalidade <span class="optional">(opcional)</span></span>
-                <input id="cand-modalidade" type="text" maxlength="60" placeholder="Ex.: Jiu-Jitsu, Muay Thai, MMA">
-              </label>
-              <label class="field">
-                <span>Academia <span class="optional">(opcional)</span></span>
-                <input id="cand-academia" type="text" maxlength="80" placeholder="Nome da academia/equipe">
-              </label>
-              <label class="field">
-                <span>Foto <span class="optional">(opcional)</span></span>
-                <input id="cand-foto" type="file" accept="image/*">
-                <span class="field-hint">JPG/PNG. Recomendado: foto quadrada.</span>
-              </label>
-              <div id="foto-preview-wrap" class="foto-preview-wrap" hidden>
-                <img id="foto-preview" class="foto-preview" alt="Prévia da foto do candidato">
-                <button id="btn-remove-foto" class="text-link" type="button">Remover foto</button>
+              <div id="academy-list" class="academy-list">
+                <p class="empty">Carregando academias...</p>
               </div>
-              <p id="cand-feedback" class="feedback" role="status" aria-live="polite"></p>
-              <button id="btn-salvar-candidato" class="btn btn-primary" type="submit">Cadastrar candidato</button>
-            </form>
+              <p id="academy-selected-hint" class="selected-hint" aria-live="polite"></p>
+            </div>
+
+            <div class="academy-create">
+              <h4 class="sub-title">Cadastrar nova academia</h4>
+              <p class="muted small">Entre com Google para cadastrar. Nome é obrigatório.</p>
+              <form id="form-academia" class="form" novalidate>
+                <label class="field">
+                  <span>Nome da academia <span class="required">*</span></span>
+                  <input id="acad-nome" type="text" maxlength="100" placeholder="Ex.: Gracie Barra Centro" required>
+                </label>
+                <div class="field-row">
+                  <label class="field">
+                    <span>Cidade <span class="optional">(opcional)</span></span>
+                    <input id="acad-cidade" type="text" maxlength="80" placeholder="Cidade">
+                  </label>
+                  <label class="field">
+                    <span>Estado <span class="optional">(opcional)</span></span>
+                    <input id="acad-estado" type="text" maxlength="40" placeholder="UF ou estado">
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Logo/foto <span class="optional">(opcional)</span></span>
+                  <input id="acad-foto" type="file" accept="image/*">
+                  <span class="field-hint">JPG/PNG. Recomendado: imagem quadrada.</span>
+                </label>
+                <div id="acad-foto-preview-wrap" class="foto-preview-wrap" hidden>
+                  <img id="acad-foto-preview" class="foto-preview" alt="Prévia da logo da academia">
+                  <button id="btn-remove-acad-foto" class="text-link" type="button">Remover foto</button>
+                </div>
+                <p id="acad-feedback" class="feedback" role="status" aria-live="polite"></p>
+                <button id="btn-salvar-academia" class="btn btn-primary" type="submit">Cadastrar academia</button>
+              </form>
+            </div>
           </div>
         </div>
-      </section>
 
-      <!-- VOTAR -->
-      <section id="screen-votar" class="screen" hidden>
-        <button class="btn-back" id="btn-back-hub-2" type="button">← Voltar</button>
-        <div class="screen-head">
-          <div>
-            <p class="eyebrow">Melhores do ano 2026</p>
-            <h2 class="screen-title">Votar</h2>
-            <p class="muted">Escolha um candidato. <strong>1 voto por conta Google.</strong></p>
+      <div id="hub-context" class="context-bar" role="status" aria-live="polite">
+        <span class="context-label">Modo atual:</span>
+        <strong id="hub-context-text">Votação Geral (todos os atletas)</strong>
+      </div>
+
+      <div class="hub-grid">
+        <button id="btn-open-candidatos" class="hub-card" type="button">
+          <span class="hub-icon" aria-hidden="true">🥊</span>
+          <span class="hub-card-title">Candidatos</span>
+          <span class="hub-card-desc" id="hub-candidatos-desc">Veja a lista e cadastre novos candidatos.</span>
+        </button>
+        <button id="btn-open-votar" class="hub-card hub-card-accent" type="button">
+          <span class="hub-icon" aria-hidden="true">🗳️</span>
+          <span class="hub-card-title">Votar</span>
+          <span class="hub-card-desc" id="hub-votar-desc">Escolha seu favorito (1 voto por conta Google).</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- CANDIDATOS -->
+    <section id="screen-candidatos" class="screen" hidden>
+      <button class="btn-back" id="btn-back-hub-1" type="button">← Voltar</button>
+      <div class="screen-head">
+        <div>
+          <p class="eyebrow">Melhores do ano 2026</p>
+          <h2 class="screen-title">Candidatos</h2>
+          <p class="muted" id="candidatos-screen-desc">Lista de candidatos cadastrados pela comunidade.</p>
+        </div>
+        <button id="btn-refresh-candidatos" class="btn btn-ghost btn-small" type="button">Atualizar</button>
+      </div>
+
+      <div id="candidatos-context" class="context-bar" role="status" aria-live="polite">
+        <span class="context-label">Modo atual:</span>
+        <strong id="candidatos-context-text">Votação Geral (todos os atletas)</strong>
+        <button id="btn-change-scope-candidatos" class="text-link context-action" type="button">Trocar</button>
+      </div>
+
+      <div class="layout-two">
+        <div class="panel">
+          <div class="panel-head">
+            <h3 class="panel-title">Lista</h3>
+            <span id="candidatos-count" class="pill">0</span>
           </div>
-          <button id="btn-refresh-votos" class="btn btn-ghost btn-small" type="button">Atualizar</button>
+          <div id="candidatos-list" class="candidatos-list">
+            <p class="empty">Carregando candidatos...</p>
+          </div>
         </div>
 
-        <div id="vote-status" class="vote-status" role="status" aria-live="polite"></div>
-
-        <div id="votar-list" class="votar-list">
-          <p class="empty">Carregando candidatos...</p>
+        <div class="panel">
+          <div class="panel-head">
+            <h3 class="panel-title">Cadastrar candidato</h3>
+          </div>
+          <p class="muted small" id="cand-form-hint">Entre com sua conta Google para cadastrar. O apelido é obrigatório.</p>
+          <p id="cand-academia-lock" class="academy-lock" hidden></p>
+          <form id="form-candidato" class="form" novalidate>
+            <label class="field">
+              <span>Nome <span class="optional">(opcional)</span></span>
+              <input id="cand-nome" type="text" maxlength="80" placeholder="Nome completo">
+            </label>
+            <label class="field">
+              <span>Apelido <span class="required">*</span></span>
+              <input id="cand-apelido" type="text" maxlength="60" placeholder="Como é conhecido" required>
+            </label>
+            <label class="field">
+              <span>Modalidade <span class="optional">(opcional)</span></span>
+              <input id="cand-modalidade" type="text" maxlength="60" placeholder="Ex.: Jiu-Jitsu, Muay Thai, MMA">
+            </label>
+            <label class="field" id="field-cand-academia">
+              <span>Academia <span class="optional">(opcional)</span></span>
+              <input id="cand-academia" type="text" maxlength="80" placeholder="Nome da academia/equipe">
+            </label>
+            <label class="field">
+              <span>Foto <span class="optional">(opcional)</span></span>
+              <input id="cand-foto" type="file" accept="image/*">
+              <span class="field-hint">JPG/PNG. Recomendado: foto quadrada.</span>
+            </label>
+            <div id="foto-preview-wrap" class="foto-preview-wrap" hidden>
+              <img id="foto-preview" class="foto-preview" alt="Prévia da foto do candidato">
+              <button id="btn-remove-foto" class="text-link" type="button">Remover foto</button>
+            </div>
+            <p id="cand-feedback" class="feedback" role="status" aria-live="polite"></p>
+            <button id="btn-salvar-candidato" class="btn btn-primary" type="submit">Cadastrar candidato</button>
+          </form>
         </div>
-      </section>
-    </main>
+      </div>
+    </section>
 
-    <footer class="footer">
-      <span>Treino Secreto</span>
-      <span class="muted">Melhores do Ano 2026</span>
-    </footer>
-  </div>
+    <!-- VOTAR -->
+    <section id="screen-votar" class="screen" hidden>
+      <button class="btn-back" id="btn-back-hub-2" type="button">← Voltar</button>
+      <div class="screen-head">
+        <div>
+          <p class="eyebrow">Melhores do ano 2026</p>
+          <h2 class="screen-title">Votar</h2>
+          <p class="muted" id="votar-screen-desc">Escolha um candidato. <strong>1 voto por conta Google.</strong></p>
+        </div>
+        <button id="btn-refresh-votos" class="btn btn-ghost btn-small" type="button">Atualizar</button>
+      </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <script src="supabase-config.js"></script>
-  <script src="app.js"></script>
+      <div id="votar-context" class="context-bar" role="status" aria-live="polite">
+        <span class="context-label">Modo atual:</span>
+        <strong id="votar-context-text">Votação Geral (todos os atletas)</strong>
+        <button id="btn-change-scope-votar" class="text-link context-action" type="button">Trocar</button>
+      </div>
+
+      <div id="vote-status" class="vote-status" role="status" aria-live="polite"></div>
+
+      <div id="votar-list" class="votar-list">
+        <p class="empty">Carregando candidatos...</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Treino Secreto</span>
+    <span class="muted">Melhores do Ano 2026</span>
+  </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="supabase-config.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

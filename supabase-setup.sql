@@ -9,11 +9,67 @@
 --      Site URL / Redirect URLs (ex.: https://seu-dominio.surge.sh).
 --   5. Crie o bucket de Storage para fotos (instruções no final).
 -- ============================================================================
+-- Reexecutável (idempotente): seguro rodar novamente para atualizar o schema.
+-- ============================================================================
 
 create extension if not exists pgcrypto;
 
 -- ----------------------------------------------------------------------------
--- 1) Candidatos
+-- 1) Academias (para votação por academia)
+-- ----------------------------------------------------------------------------
+create table if not exists public.ts_academias (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  nome text not null,
+  cidade text,
+  estado text,
+  foto_url text,
+  constraint ts_academias_nome_len check (char_length(trim(nome)) between 2 and 100),
+  constraint ts_academias_estado_len check (estado is null or char_length(trim(estado)) <= 40),
+  constraint ts_academias_cidade_len check (cidade is null or char_length(trim(cidade)) <= 80)
+);
+
+comment on table public.ts_academias is 'Academias do Treino Secreto (usadas na votação por academia).';
+
+alter table public.ts_academias enable row level security;
+
+drop policy if exists "ts_academias_select_public" on public.ts_academias;
+create policy "ts_academias_select_public"
+on public.ts_academias
+for select
+to anon, authenticated
+using (true);
+
+drop policy if exists "ts_academias_insert_own" on public.ts_academias;
+create policy "ts_academias_insert_own"
+on public.ts_academias
+for insert
+to authenticated
+with check (auth.uid() = user_id);
+
+drop policy if exists "ts_academias_update_own" on public.ts_academias;
+create policy "ts_academias_update_own"
+on public.ts_academias
+for update
+to authenticated
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
+
+drop policy if exists "ts_academias_delete_own" on public.ts_academias;
+create policy "ts_academias_delete_own"
+on public.ts_academias
+for delete
+to authenticated
+using (auth.uid() = user_id);
+
+grant select on public.ts_academias to anon, authenticated;
+grant insert, update, delete on public.ts_academias to authenticated;
+
+create index if not exists ts_academias_nome_idx on public.ts_academias (nome);
+
+-- ----------------------------------------------------------------------------
+-- 2) Candidatos
 -- ----------------------------------------------------------------------------
 create table if not exists public.ts_candidatos (
   id uuid primary key default gen_random_uuid(),
@@ -23,11 +79,19 @@ create table if not exists public.ts_candidatos (
   apelido text not null,
   modalidade text,
   academia text,
+  academia_id uuid references public.ts_academias(id) on delete set null,
   foto_url text,
   constraint ts_candidatos_apelido_len check (char_length(trim(apelido)) between 2 and 60)
 );
 
 comment on table public.ts_candidatos is 'Candidatos do Treino Secreto - Melhores do Ano.';
+
+-- Migração segura para bases existentes (adiciona vínculo com academia)
+alter table public.ts_candidatos
+  add column if not exists academia_id uuid references public.ts_academias(id) on delete set null;
+
+create index if not exists ts_candidatos_academia_id_idx on public.ts_candidatos (academia_id);
+create index if not exists ts_candidatos_apelido_idx on public.ts_candidatos (apelido);
 
 alter table public.ts_candidatos enable row level security;
 
@@ -64,7 +128,9 @@ grant select on public.ts_candidatos to anon, authenticated;
 grant insert, update, delete on public.ts_candidatos to authenticated;
 
 -- ----------------------------------------------------------------------------
--- 2) Votos (1 voto por usuário por enquete)
+-- 3) Votos (1 voto por usuário por enquete)
+--    - enquete 'melhores-2026' => votação geral (todos os atletas)
+--    - enquete 'academia-<id>'  => votação isolada por academia
 -- ----------------------------------------------------------------------------
 create table if not exists public.ts_votos (
   id uuid primary key default gen_random_uuid(),
@@ -96,8 +162,10 @@ with check (auth.uid() = user_id);
 revoke all on public.ts_votos from anon, authenticated;
 grant select, insert on public.ts_votos to authenticated;
 
+create index if not exists ts_votos_enquete_candidato_idx on public.ts_votos (enquete, candidato_id);
+
 -- ----------------------------------------------------------------------------
--- 3) RPC: meu voto (para avisar se já votou)
+-- 4) RPC: meu voto (para avisar se já votou)
 -- ----------------------------------------------------------------------------
 create or replace function public.ts_meu_voto(p_enquete text default 'melhores-2026')
 returns table (
@@ -121,7 +189,7 @@ revoke all on function public.ts_meu_voto(text) from anon, public;
 grant execute on function public.ts_meu_voto(text) to authenticated;
 
 -- ----------------------------------------------------------------------------
--- 4) RPC: contagem de votos (pública, sem expor quem votou)
+-- 5) RPC: contagem de votos (pública, sem expor quem votou)
 -- ----------------------------------------------------------------------------
 create or replace function public.ts_contagem_votos(p_enquete text default 'melhores-2026')
 returns table (
@@ -144,7 +212,7 @@ revoke all on function public.ts_contagem_votos(text) from anon, public;
 grant execute on function public.ts_contagem_votos(text) to anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- 5) Storage (fotos dos candidatos)
+-- 6) Storage (fotos de candidatos e logos de academias)
 -- ----------------------------------------------------------------------------
 -- Crie o bucket no painel: Storage > New bucket
 --   Nome: candidatos-fotos
