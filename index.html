@@ -25,6 +25,7 @@
       </button>
       <div class="topbar-right">
         <span id="user-label" class="user-label">Não conectado</span>
+        <button id="btn-open-resultados-top" class="btn btn-gold btn-small" type="button">🏆 Resultados</button>
         <button id="btn-auth" class="btn btn-ghost btn-small" type="button">Entrar com Google</button>
       </div>
     </header>
@@ -130,6 +131,11 @@
           <span class="hub-card-title">Votar</span>
           <span class="hub-card-desc" id="hub-votar-desc">Escolha seu favorito (1 voto por conta Google).</span>
         </button>
+        <button id="btn-open-resultados" class="hub-card hub-card-gold" type="button">
+          <span class="hub-icon" aria-hidden="true">🏆</span>
+          <span class="hub-card-title">Resultados</span>
+          <span class="hub-card-desc">Ranking geral e por academia, do mais votado ao menos votado.</span>
+        </button>
       </div>
     </section>
 
@@ -224,6 +230,50 @@
       <div id="votar-list" class="votar-list">
         <p class="empty">Carregando candidatos...</p>
       </div>
+    </section>
+
+    <!-- RESULTADOS -->
+    <section id="screen-resultados" class="screen" hidden>
+      <button class="btn-back" id="btn-back-hub-3" type="button">← Voltar</button>
+      <div class="screen-head">
+        <div>
+          <p class="eyebrow">Melhores do ano 2026</p>
+          <h2 class="screen-title">Resultados</h2>
+          <p class="muted">Ranking completo, do mais votado ao menos votado. Atualizado via <code>ts_contagem_votos</code>.</p>
+        </div>
+        <button id="btn-refresh-resultados" class="btn btn-ghost btn-small" type="button">Atualizar</button>
+      </div>
+
+      <div id="resultados-status" class="vote-status" role="status" aria-live="polite"></div>
+
+      <section class="panel ranking-panel">
+        <div class="panel-head">
+          <div>
+            <h3 class="panel-title">Ranking Geral (Todos os Atletas)</h3>
+            <p class="muted small">Enquete: <code>melhores-2026</code></p>
+          </div>
+          <span id="ranking-geral-count" class="pill gold">0</span>
+        </div>
+        <div id="ranking-geral" class="ranking-list">
+          <p class="empty">Carregando ranking...</p>
+        </div>
+      </section>
+
+      <section class="panel ranking-panel">
+        <div class="panel-head">
+          <div>
+            <h3 class="panel-title">Ranking por Academia</h3>
+            <p class="muted small">Classificação individual dos atletas de cada academia cadastrada.</p>
+          </div>
+          <label class="ranking-select-wrap">
+            <span class="sr-only">Selecionar academia</span>
+            <select id="ranking-academia-select" class="select"></select>
+          </label>
+        </div>
+        <div id="ranking-academia" class="ranking-list">
+          <p class="empty">Carregando academias...</p>
+        </div>
+      </section>
     </section>
   </main>
 

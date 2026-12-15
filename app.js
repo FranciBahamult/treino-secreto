@@ -18,10 +18,15 @@
     selectedAcademiaId: null,
     academySearch: '',
     candidatos: [],
-    counts: {},      // candidato_id -> total
+    counts: {},      // votos da enquete atual (candidato_id -> total)
+    countsGeral: {}, // votos de 'melhores-2026'
+    rankingCounts: {}, // votos da academia selecionada nos resultados
+    rankingAcademiaId: null,
     myVote: null,    // { voto_id, candidato_id, created_at } | null
+    voteConfirmation: null, // { nome, antes, depois, candidatoId, poll }
     loading: false,
-    dataSeq: 0       // evita respostas antigas sobrescreverem a votação atual
+    dataSeq: 0,      // evita respostas antigas sobrescreverem a votação atual
+    rankingSeq: 0
   };
 
   const dom = {
@@ -29,6 +34,8 @@
     btnAuth: document.getElementById('btn-auth'),
     btnBrandHome: document.getElementById('btn-brand-home'),
     btnOpenMelhores: document.getElementById('btn-open-melhores'),
+    btnOpenResultadosTop: document.getElementById('btn-open-resultados-top'),
+    btnOpenResultados: document.getElementById('btn-open-resultados'),
     btnBackHome: document.getElementById('btn-back-home'),
     btnOpenCandidatos: document.getElementById('btn-open-candidatos'),
     btnOpenVotar: document.getElementById('btn-open-votar'),
@@ -41,7 +48,8 @@
       home: document.getElementById('screen-home'),
       hub: document.getElementById('screen-hub'),
       candidatos: document.getElementById('screen-candidatos'),
-      votar: document.getElementById('screen-votar')
+      votar: document.getElementById('screen-votar'),
+      resultados: document.getElementById('screen-resultados')
     },
 
     // scope / academia
@@ -93,7 +101,16 @@
     votarList: document.getElementById('votar-list'),
     votarContextText: document.getElementById('votar-context-text'),
     votarScreenDesc: document.getElementById('votar-screen-desc'),
-    btnChangeScopeVotar: document.getElementById('btn-change-scope-votar')
+    btnChangeScopeVotar: document.getElementById('btn-change-scope-votar'),
+
+    // resultados
+    btnBackHub3: document.getElementById('btn-back-hub-3'),
+    btnRefreshResultados: document.getElementById('btn-refresh-resultados'),
+    resultadosStatus: document.getElementById('resultados-status'),
+    rankingGeral: document.getElementById('ranking-geral'),
+    rankingGeralCount: document.getElementById('ranking-geral-count'),
+    rankingAcademia: document.getElementById('ranking-academia'),
+    rankingAcademiaSelect: document.getElementById('ranking-academia-select')
   };
 
   // ------------------------------------
@@ -169,8 +186,12 @@
     return state.academias.find(function (a) { return a.id === state.selectedAcademiaId; }) || null;
   }
 
+  function pollAcademia(id) {
+    return 'academia-' + id;
+  }
+
   function getCurrentPoll() {
-    if (isAcademiaScope() && state.selectedAcademiaId) return 'academia-' + state.selectedAcademiaId;
+    if (isAcademiaScope() && state.selectedAcademiaId) return pollAcademia(state.selectedAcademiaId);
     return POLL_GERAL;
   }
 
@@ -186,6 +207,16 @@
     if (!isAcademiaScope()) return state.candidatos.slice();
     if (!state.selectedAcademiaId) return [];
     return state.candidatos.filter(function (c) { return c.academia_id === state.selectedAcademiaId; });
+  }
+
+  function syncRankingAcademiaSelection() {
+    if (!state.academias.length) {
+      state.rankingAcademiaId = null;
+      return;
+    }
+    if (!state.rankingAcademiaId || !state.academias.some(function (a) { return a.id === state.rankingAcademiaId; })) {
+      state.rankingAcademiaId = state.academias[0].id;
+    }
   }
 
   // ------------------------------------
@@ -267,6 +298,7 @@
     } finally {
       setUser(null);
       state.myVote = null;
+      state.voteConfirmation = null;
       renderVotar();
       dom.btnAuth.disabled = false;
     }
@@ -311,19 +343,36 @@
     state.candidatos = Array.isArray(data) ? data : [];
   }
 
-  async function loadCounts() {
-    if (!state.client) {
-      state.counts = {};
-      return;
-    }
-    const poll = getCurrentPoll();
+  async function fetchCounts(poll) {
     const { data, error } = await state.client.rpc('ts_contagem_votos', { p_enquete: poll });
     if (error) throw error;
     const map = {};
     (Array.isArray(data) ? data : []).forEach(function (row) {
       map[row.candidato_id] = Number(row.total_votos) || 0;
     });
-    state.counts = map;
+    return map;
+  }
+
+  async function loadCounts() {
+    if (!state.client) {
+      state.counts = {};
+      return;
+    }
+    state.counts = await fetchCounts(getCurrentPoll());
+  }
+
+  async function loadRankingCounts() {
+    if (!state.client) {
+      state.countsGeral = {};
+      state.rankingCounts = {};
+      return;
+    }
+    const [geral, academia] = await Promise.all([
+      fetchCounts(POLL_GERAL),
+      state.rankingAcademiaId ? fetchCounts(pollAcademia(state.rankingAcademiaId)) : Promise.resolve({})
+    ]);
+    state.countsGeral = geral;
+    state.rankingCounts = academia;
   }
 
   async function loadMyVote() {
@@ -371,6 +420,26 @@
       setVoteStatus('Não foi possível carregar a votação. ' + escapeHtml(friendlyError(err)), 'warn');
     } finally {
       if (seq === state.dataSeq) state.loading = false;
+    }
+  }
+
+  async function refreshResultados() {
+    if (!state.client) {
+      renderResultados();
+      return;
+    }
+    const seq = ++state.rankingSeq;
+    try {
+      await Promise.all([loadAcademias(), loadCandidatos(), loadRankingCounts()]);
+      if (seq !== state.rankingSeq) return;
+      syncRankingAcademiaSelection();
+      renderResultados();
+    } catch (err) {
+      if (seq !== state.rankingSeq) return;
+      console.error('[treino-secreto] refreshResultados', err);
+      dom.resultadosStatus.textContent = 'Não foi possível carregar os resultados. ' + friendlyError(err);
+      dom.resultadosStatus.className = 'vote-status warn';
+      dom.resultadosStatus.hidden = false;
     }
   }
 
@@ -552,9 +621,14 @@
       const voted = list.find(function (c) { return c.id === state.myVote.candidato_id; });
       const nome = voted ? voted.apelido : 'seu candidato';
       const quando = fmtDate(state.myVote.created_at);
-      setVoteStatus('Você já votou em "' + nome + '"' + (quando ? ' (' + quando + ')' : '') + '. Cada conta Google pode votar apenas uma vez nesta votação.', 'voted');
+      const conf = state.voteConfirmation;
+      if (conf && conf.poll === getCurrentPoll() && conf.candidatoId === state.myVote.candidato_id) {
+        setVoteStatus('Voto confirmado! ' + conf.nome + ' passou de ' + conf.antes + ' para ' + conf.depois + ' votos.' + (quando ? ' Registrado em ' + quando + '.' : ''), 'voted');
+      } else {
+        setVoteStatus('Você já votou em "' + nome + '"' + (quando ? ' (' + quando + ')' : '') + '. Cada conta Google pode votar apenas uma vez nesta votação.', 'voted');
+      }
     } else {
-      setVoteStatus('Você ainda não votou nesta votação. Escolha seu candidato — o voto é único por conta Google.', '');
+      setVoteStatus('Você ainda não votou nesta votação. Os números abaixo são os votos atuais; escolha seu candidato — o voto é único por conta Google.', '');
     }
 
     if (!list.length) {
@@ -595,7 +669,7 @@
         '<div class="vote-action">' +
           '<div class="cand-votos">' +
             '<p class="cand-votos-num">' + votos + '</p>' +
-            '<p class="cand-votos-label">' + (votos === 1 ? 'voto' : 'votos') + '</p>' +
+            '<p class="cand-votos-label">votos atuais</p>' +
           '</div>' +
           actionHtml +
         '</div>' +
@@ -610,6 +684,81 @@
     renderVotar();
   }
 
+  function setResultadosStatus(message, type) {
+    dom.resultadosStatus.textContent = message || '';
+    dom.resultadosStatus.className = 'vote-status' + (type ? ' ' + type : '');
+    dom.resultadosStatus.hidden = !message;
+  }
+
+  function rankingRowHtml(c, index, counts) {
+    const votos = Number(counts[c.id]) || 0;
+    const nomeLine = c.nome ? '<p class="cand-nome">' + escapeHtml(c.nome) + '</p>' : '';
+    const topClass = index < 3 ? ' is-top-' + (index + 1) : '';
+    return '<article class="ranking-row' + topClass + '">' +
+      '<div class="ranking-pos">' + (index + 1) + 'º</div>' +
+      candidatePhotoHtml(c, 'cand-foto') +
+      '<div class="ranking-body">' +
+        '<p class="cand-apelido">' + escapeHtml(c.apelido) + '</p>' +
+        nomeLine +
+        candidateMetaHtml(c) +
+      '</div>' +
+      '<div class="ranking-votos">' +
+        '<p class="ranking-votos-num">' + votos + '</p>' +
+        '<p class="ranking-votos-label">' + (votos === 1 ? 'voto' : 'votos') + '</p>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function renderRankingBlock(container, candidatos, counts, emptyMessage) {
+    const list = candidatos.slice().sort(function (a, b) {
+      const va = Number(counts[a.id]) || 0;
+      const vb = Number(counts[b.id]) || 0;
+      if (vb !== va) return vb - va;
+      return String(a.apelido || '').localeCompare(String(b.apelido || ''), 'pt-BR');
+    });
+    if (!list.length) {
+      container.innerHTML = '<p class="empty">' + escapeHtml(emptyMessage) + '</p>';
+      return;
+    }
+    container.innerHTML = list.map(function (c, index) { return rankingRowHtml(c, index, counts); }).join('');
+  }
+
+  function renderResultados() {
+    if (!state.client) {
+      setResultadosStatus('Configure o Supabase em supabase-config.js para carregar os resultados.', 'warn');
+      dom.rankingGeralCount.textContent = '0';
+      dom.rankingGeral.innerHTML = '<p class="empty">Aguardando configuração do Supabase.</p>';
+      dom.rankingAcademiaSelect.innerHTML = '';
+      dom.rankingAcademia.innerHTML = '<p class="empty">Aguardando configuração do Supabase.</p>';
+      return;
+    }
+
+    syncRankingAcademiaSelection();
+    const totalGeral = Object.keys(state.countsGeral).reduce(function (sum, k) {
+      return sum + (Number(state.countsGeral[k]) || 0);
+    }, 0);
+    setResultadosStatus('Ranking geral: ' + totalGeral + (totalGeral === 1 ? ' voto computado' : ' votos computados') + '.', '');
+
+    dom.rankingGeralCount.textContent = String(state.candidatos.length);
+    renderRankingBlock(dom.rankingGeral, state.candidatos, state.countsGeral, 'Nenhum candidato cadastrado ainda.');
+
+    dom.rankingAcademiaSelect.innerHTML = state.academias.map(function (a) {
+      const meta = academyMetaText(a);
+      return '<option value="' + escapeHtml(a.id) + '">' + escapeHtml(a.nome) + (meta ? ' (' + escapeHtml(meta) + ')' : '') + '</option>';
+    }).join('');
+
+    if (!state.academias.length) {
+      dom.rankingAcademiaSelect.innerHTML = '<option value="">Nenhuma academia cadastrada</option>';
+      dom.rankingAcademia.innerHTML = '<p class="empty">Nenhuma academia cadastrada ainda. Cadastre uma no hub para ver o ranking por academia.</p>';
+      return;
+    }
+
+    dom.rankingAcademiaSelect.value = state.rankingAcademiaId;
+    const acad = state.academias.find(function (a) { return a.id === state.rankingAcademiaId; }) || state.academias[0];
+    const atletas = state.candidatos.filter(function (c) { return c.academia_id === acad.id; });
+    renderRankingBlock(dom.rankingAcademia, atletas, state.rankingCounts, 'Nenhum atleta cadastrado nesta academia ainda.');
+  }
+
   // ------------------------------------
   // Ações: academia
   // ------------------------------------
@@ -618,6 +767,7 @@
     state.selectedAcademiaId = id;
     state.counts = {};
     state.myVote = null;
+    state.voteConfirmation = null;
     renderAcademias();
     updateScopeUI();
     renderCandidatos();
@@ -630,11 +780,18 @@
     state.scope = scope;
     state.counts = {};
     state.myVote = null;
+    state.voteConfirmation = null;
     renderAcademias();
     updateScopeUI();
     renderCandidatos();
     renderVotar();
     refreshVoteData();
+  }
+
+  function openResultados() {
+    showScreen('resultados');
+    renderResultados();
+    refreshResultados();
   }
 
   async function handleSaveAcademia(event) {
@@ -834,6 +991,10 @@
     dom.votarList.querySelectorAll('[data-vote-id]').forEach(function (btn) { btn.disabled = true; });
 
     try {
+      // Contagem "antes" vem da RPC, logo antes do insert.
+      await loadCounts();
+      const antes = Number(state.counts[candidatoId]) || 0;
+
       const { error } = await state.client.from('ts_votos').insert({
         user_id: state.user.id,
         candidato_id: candidatoId,
@@ -841,14 +1002,26 @@
       });
       if (error) throw error;
 
-      await refreshAll();
-      setVoteStatus('Voto registrado com sucesso! Obrigado por participar.', 'voted');
+      // Atualiza imediatamente a contagem e o voto do usuário após confirmar.
+      await Promise.all([loadCounts(), loadMyVote()]);
+      const depois = Number(state.counts[candidatoId]) || 0;
+      state.voteConfirmation = {
+        nome: nome,
+        antes: antes,
+        depois: depois,
+        candidatoId: candidatoId,
+        poll: poll
+      };
+      renderCandidatos();
+      renderVotar();
+      setVoteStatus('Voto confirmado! ' + nome + ' passou de ' + antes + ' para ' + depois + ' votos.', 'voted');
     } catch (err) {
       console.error('[treino-secreto] votar', err);
       if (isUniqueViolation(err)) {
+        state.voteConfirmation = null;
         await loadMyVote();
         renderVotar();
-        setVoteStatus('Você já votou nesta votação. Cada conta Google pode votar apenas uma vez.', 'voted');
+        setVoteStatus('Voto duplicado bloqueado: você já votou nesta votação. Cada conta Google pode votar apenas uma vez.', 'voted');
       } else {
         alert('Não foi possível registrar seu voto: ' + friendlyError(err));
         await refreshAll();
@@ -916,6 +1089,8 @@
     dom.btnBrandHome.addEventListener('click', function () { showScreen('home'); });
     dom.btnOpenMelhores.addEventListener('click', function () { showScreen('hub'); });
     dom.btnBackHome.addEventListener('click', function () { showScreen('home'); });
+    dom.btnOpenResultadosTop.addEventListener('click', openResultados);
+    dom.btnOpenResultados.addEventListener('click', openResultados);
 
     dom.btnScopeGeral.addEventListener('click', function () { setScope('geral'); });
     dom.btnScopeAcademia.addEventListener('click', function () { setScope('academia'); });
@@ -938,6 +1113,7 @@
     dom.btnOpenVotar.addEventListener('click', function () { showScreen('votar'); renderVotar(); refreshVoteData(); });
     dom.btnBackHub1.addEventListener('click', function () { showScreen('hub'); renderAcademias(); updateScopeUI(); });
     dom.btnBackHub2.addEventListener('click', function () { showScreen('hub'); renderAcademias(); updateScopeUI(); });
+    dom.btnBackHub3.addEventListener('click', function () { showScreen('hub'); renderAcademias(); updateScopeUI(); });
     dom.btnChangeScopeCandidatos.addEventListener('click', function () { showScreen('hub'); });
     dom.btnChangeScopeVotar.addEventListener('click', function () { showScreen('hub'); });
 
@@ -948,6 +1124,13 @@
 
     dom.btnRefreshCandidatos.addEventListener('click', refreshAll);
     dom.btnRefreshVotos.addEventListener('click', refreshVoteData);
+    dom.btnRefreshResultados.addEventListener('click', refreshResultados);
+    dom.rankingAcademiaSelect.addEventListener('change', function () {
+      state.rankingAcademiaId = dom.rankingAcademiaSelect.value || null;
+      state.rankingCounts = {};
+      renderResultados();
+      refreshResultados();
+    });
     dom.formCandidato.addEventListener('submit', handleSaveCandidato);
     dom.candFoto.addEventListener('change', handleFotoChange);
     dom.btnRemoveFoto.addEventListener('click', clearFotoPreview);
@@ -984,6 +1167,7 @@
       setUser(user);
       if (!user) {
         state.myVote = null;
+        state.voteConfirmation = null;
         renderVotar();
         return;
       }
