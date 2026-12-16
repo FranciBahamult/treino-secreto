@@ -36,7 +36,7 @@
     userLabel: document.getElementById('user-label'),
     btnAuth: document.getElementById('btn-auth'),
     btnBrandHome: document.getElementById('btn-brand-home'),
-    btnOpenVotacaoMenu: document.getElementById('btn-open-votacao-menu'),
+    btnOpenMelhores: document.getElementById('btn-open-melhores'),
     btnOpenCandidatosTop: document.getElementById('btn-open-candidatos-top'),
     btnOpenResultadosTop: document.getElementById('btn-open-resultados-top'),
 
@@ -55,7 +55,7 @@
       resultadosAcademiaDetalhe: document.getElementById('screen-resultados-academia-detalhe')
     },
 
-    // menu votação (home)
+    // menu votação
     btnBackHomeVotacao: document.getElementById('btn-back-home-votacao'),
     btnOpenVotacaoGeral: document.getElementById('btn-open-votacao-geral'),
     btnOpenVotacaoAcademia: document.getElementById('btn-open-votacao-academia'),
@@ -63,8 +63,7 @@
     // hub
     btnBackHome: document.getElementById('btn-back-home'),
     btnOpenCandidatosMenu: document.getElementById('btn-open-candidatos-menu'),
-    btnOpenVotacaoGeralHub: document.getElementById('btn-open-votacao-geral-hub'),
-    btnOpenVotacaoAcademiaHub: document.getElementById('btn-open-votacao-academia-hub'),
+    btnOpenVotacao: document.getElementById('btn-open-votacao'),
     btnOpenResultados: document.getElementById('btn-open-resultados'),
 
     // candidatos menu
@@ -1232,21 +1231,20 @@
   function bindEvents() {
     // Topbar e Home
     dom.btnBrandHome.addEventListener('click', function () { showScreen('home'); });
-    dom.btnOpenVotacaoMenu.addEventListener('click', function () { showScreen('votacaoMenu'); });
+    dom.btnOpenMelhores.addEventListener('click', function () { showScreen('hub'); });
     dom.btnOpenCandidatosTop.addEventListener('click', function () { showScreen('candidatosMenu'); });
     dom.btnOpenResultadosTop.addEventListener('click', openResultadosMenu);
-    dom.btnBackHomeVotacao.addEventListener('click', function () { showScreen('home'); });
 
-    // Menu Votação (a partir da Home)
-    dom.btnOpenVotacaoGeral.addEventListener('click', openVotacaoGeral);
-    dom.btnOpenVotacaoAcademia.addEventListener('click', openVotacaoAcademias);
-
-    // Hub (mantido como estava)
+    // Hub (como antes, com Votação em um único botão)
     dom.btnBackHome.addEventListener('click', function () { showScreen('home'); });
     dom.btnOpenCandidatosMenu.addEventListener('click', function () { showScreen('candidatosMenu'); });
-    dom.btnOpenVotacaoGeralHub.addEventListener('click', openVotacaoGeral);
-    dom.btnOpenVotacaoAcademiaHub.addEventListener('click', openVotacaoAcademias);
+    dom.btnOpenVotacao.addEventListener('click', function () { showScreen('votacaoMenu'); });
     dom.btnOpenResultados.addEventListener('click', openResultadosMenu);
+
+    // Menu Votação (Geral / Por Academia)
+    dom.btnBackHomeVotacao.addEventListener('click', function () { showScreen('hub'); });
+    dom.btnOpenVotacaoGeral.addEventListener('click', openVotacaoGeral);
+    dom.btnOpenVotacaoAcademia.addEventListener('click', openVotacaoAcademias);
 
     // Candidatos Menu (Geral / Por academia)
     dom.btnBackHubCandMenu.addEventListener('click', function () { showScreen('hub'); });
