@@ -36,7 +36,8 @@
     userLabel: document.getElementById('user-label'),
     btnAuth: document.getElementById('btn-auth'),
     btnBrandHome: document.getElementById('btn-brand-home'),
-    btnOpenMelhores: document.getElementById('btn-open-melhores'),
+    btnOpenVotacaoMenu: document.getElementById('btn-open-votacao-menu'),
+    btnOpenCandidatosTop: document.getElementById('btn-open-candidatos-top'),
     btnOpenResultadosTop: document.getElementById('btn-open-resultados-top'),
 
     screens: {
@@ -53,12 +54,10 @@
       resultadosAcademiaDetalhe: document.getElementById('screen-resultados-academia-detalhe')
     },
 
-    // hub
+    // menu votação
     btnBackHome: document.getElementById('btn-back-home'),
-    btnOpenCandidatosMenu: document.getElementById('btn-open-candidatos-menu'),
     btnOpenVotacaoGeral: document.getElementById('btn-open-votacao-geral'),
     btnOpenVotacaoAcademia: document.getElementById('btn-open-votacao-academia'),
-    btnOpenResultados: document.getElementById('btn-open-resultados'),
 
     // candidatos menu
     btnBackHubCandMenu: document.getElementById('btn-back-hub-cand-menu'),
@@ -665,7 +664,6 @@
       return;
     }
     dom.candidatosList.innerHTML = list.map(function (c) {
-      const votos = Number(state.counts[c.id]) || 0;
       const nomeLine = c.nome ? '<p class="cand-nome">' + escapeHtml(c.nome) + '</p>' : '';
       return '<article class="candidato-card">' +
         candidatePhotoHtml(c, 'cand-foto') +
@@ -674,19 +672,12 @@
           nomeLine +
           candidateMetaHtml(c) +
         '</div>' +
-        '<div class="cand-votos">' +
-          '<p class="cand-votos-num">' + votos + '</p>' +
-          '<p class="cand-votos-label">' + (votos === 1 ? 'voto' : 'votos') + '</p>' +
-        '</div>' +
       '</article>';
     }).join('');
   }
 
   function renderVotar() {
     const list = getVisibleCandidatos().slice().sort(function (a, b) {
-      const va = Number(state.counts[a.id]) || 0;
-      const vb = Number(state.counts[b.id]) || 0;
-      if (vb !== va) return vb - va;
       return String(a.apelido || '').localeCompare(String(b.apelido || ''), 'pt-BR');
     });
 
@@ -706,12 +697,12 @@
       const nome = voted ? voted.apelido : 'seu candidato';
       const quando = fmtDate(state.myVote.created_at);
       if (activeConf) {
-        setVoteStatus('Voto confirmado! ' + activeConf.nome + ' passou de ' + activeConf.antes + ' para ' + activeConf.depois + ' votos.' + (quando ? ' Registrado em ' + quando + '.' : ''), 'voted');
+        setVoteStatus('Voto confirmado em "' + activeConf.nome + '"!' + (quando ? ' Registrado em ' + quando + '.' : ''), 'voted');
       } else {
         setVoteStatus('Você já votou em "' + nome + '"' + (quando ? ' (' + quando + ')' : '') + '. Cada conta Google pode votar apenas uma vez nesta votação.', 'voted');
       }
     } else {
-      setVoteStatus('Você ainda não votou nesta votação. Os números abaixo são os votos atuais; escolha seu candidato — o voto é único por conta Google.', '');
+      setVoteStatus('Você ainda não votou nesta votação. Escolha seu candidato — o voto é único por conta Google.', '');
     }
 
     if (!state.client) {
@@ -729,31 +720,19 @@
       return;
     }
 
-    const total = totalVotesAll();
     dom.votarList.innerHTML = list.map(function (c, index) {
-      const votos = Number(state.counts[c.id]) || 0;
-      const pct = total > 0 ? Math.round((votos / total) * 100) : 0;
       const isMine = !!(state.myVote && state.myVote.candidato_id === c.id);
       const isJustVoted = !!(activeConf && activeConf.candidatoId === c.id);
       const nomeLine = c.nome ? '<p class="cand-nome">' + escapeHtml(c.nome) + '</p>' : '';
 
       let actionHtml = '';
       if (state.myVote) {
-        if (isJustVoted) {
-          actionHtml = '<div class="vote-after-wrap">' +
-            '<span class="vote-badge">Seu voto</span>' +
-            '<span class="vote-diff">Antes: ' + activeConf.antes + ' → Depois: ' + activeConf.depois + '</span>' +
-          '</div>';
-        } else {
-          actionHtml = isMine
-            ? '<span class="vote-badge">Seu voto</span>'
-            : '<span class="muted small">—</span>';
-        }
+        actionHtml = isMine
+          ? '<span class="vote-badge">Seu voto</span>'
+          : '<span class="muted small">—</span>';
       } else {
         actionHtml = '<button class="btn btn-primary btn-small vote-btn" type="button" data-vote-id="' + escapeHtml(c.id) + '">Votar</button>';
       }
-
-      const votosLabel = isJustVoted ? 'votos após seu voto' : 'votos atuais';
 
       return '<article class="vote-card' + (isMine ? ' is-voted' : '') + '">' +
         '<div class="vote-rank">#' + (index + 1) + '</div>' +
@@ -762,13 +741,8 @@
           '<p class="cand-apelido">' + escapeHtml(c.apelido) + '</p>' +
           nomeLine +
           candidateMetaHtml(c) +
-          '<p class="muted small" style="margin-top:8px;">' + pct + '% dos votos</p>' +
         '</div>' +
         '<div class="vote-action">' +
-          '<div class="cand-votos">' +
-            '<p class="cand-votos-num">' + votos + '</p>' +
-            '<p class="cand-votos-label">' + votosLabel + '</p>' +
-          '</div>' +
           actionHtml +
         '</div>' +
       '</article>';
@@ -1169,17 +1143,14 @@
 
       // Atualiza imediatamente a contagem e o voto do usuário após confirmar.
       await Promise.all([loadCounts(), loadMyVote()]);
-      const depois = Number(state.counts[candidatoId]) || 0;
       state.voteConfirmation = {
         nome: nome,
-        antes: antes,
-        depois: depois,
         candidatoId: candidatoId,
         poll: poll
       };
       renderCandidatos();
       renderVotar();
-      setVoteStatus('Voto confirmado! ' + nome + ' passou de ' + antes + ' para ' + depois + ' votos.', 'voted');
+      setVoteStatus('Voto confirmado em "' + nome + '"!', 'voted');
     } catch (err) {
       console.error('[treino-secreto] votar', err);
       if (isUniqueViolation(err)) {
@@ -1253,18 +1224,17 @@
   function bindEvents() {
     // Topbar e Home
     dom.btnBrandHome.addEventListener('click', function () { showScreen('home'); });
-    dom.btnOpenMelhores.addEventListener('click', function () { showScreen('hub'); });
+    dom.btnOpenVotacaoMenu.addEventListener('click', function () { showScreen('hub'); });
+    dom.btnOpenCandidatosTop.addEventListener('click', function () { showScreen('candidatosMenu'); });
     dom.btnOpenResultadosTop.addEventListener('click', openResultadosMenu);
     dom.btnBackHome.addEventListener('click', function () { showScreen('home'); });
 
-    // Hub (4 botões: Candidatos, Votação Geral, Votação por Academia, Resultados)
-    dom.btnOpenCandidatosMenu.addEventListener('click', function () { showScreen('candidatosMenu'); });
+    // Menu Votação (Geral / Por Academia)
     dom.btnOpenVotacaoGeral.addEventListener('click', openVotacaoGeral);
     dom.btnOpenVotacaoAcademia.addEventListener('click', openVotacaoAcademias);
-    dom.btnOpenResultados.addEventListener('click', openResultadosMenu);
 
     // Candidatos Menu (Geral / Por academia)
-    dom.btnBackHubCandMenu.addEventListener('click', function () { showScreen('hub'); });
+    dom.btnBackHubCandMenu.addEventListener('click', function () { showScreen('home'); });
     dom.btnCandidatosGeral.addEventListener('click', openCandidatosGeral);
     dom.btnCandidatosAcademia.addEventListener('click', openCandidatosAcademias);
 
@@ -1320,7 +1290,7 @@
     });
 
     // Resultados Menu (Geral / Por academias)
-    dom.btnBackHubResultados.addEventListener('click', function () { showScreen('hub'); });
+    dom.btnBackHubResultados.addEventListener('click', function () { showScreen('home'); });
     dom.btnResultadosGeral.addEventListener('click', openResultadosGeral);
     dom.btnResultadosAcademias.addEventListener('click', openResultadosAcademias);
 
