@@ -43,9 +43,9 @@
         </button>
       </section>
 
-      <!-- MENU VOTAÇÃO -->
-      <section id="screen-hub" class="screen" hidden>
-        <button class="btn-back" id="btn-back-home" type="button">← Voltar</button>
+      <!-- MENU VOTAÇÃO (a partir da Home) -->
+      <section id="screen-votacao-menu" class="screen" hidden>
+        <button class="btn-back" id="btn-back-home-votacao" type="button">← Voltar</button>
         <p class="eyebrow">Melhores do ano 2026</p>
         <h2 class="screen-title">Votação</h2>
         <p class="muted">Escolha como deseja votar.</p>
@@ -60,6 +60,37 @@
             <span class="hub-icon" aria-hidden="true">🥋</span>
             <span class="hub-card-title">Votação por Academia</span>
             <span class="hub-card-desc">Escolha uma academia e vote nos atletas dela.</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- HUB MELHORES DO ANO -->
+      <section id="screen-hub" class="screen" hidden>
+        <button class="btn-back" id="btn-back-home" type="button">← Voltar</button>
+        <p class="eyebrow">Premiação</p>
+        <h2 class="screen-title">Melhores do ano <span class="hero-accent">2026</span></h2>
+        <p class="muted">Escolha uma opção abaixo para ver candidatos, votar ou acompanhar os resultados.</p>
+
+        <div class="hub-grid hub-grid-4">
+          <button id="btn-open-candidatos-menu" class="hub-card" type="button">
+            <span class="hub-icon" aria-hidden="true">🥊</span>
+            <span class="hub-card-title">Candidatos</span>
+            <span class="hub-card-desc">Veja e cadastre atletas gerais ou por academia.</span>
+          </button>
+          <button id="btn-open-votacao-geral-hub" class="hub-card hub-card-accent" type="button">
+            <span class="hub-icon" aria-hidden="true">🗳️</span>
+            <span class="hub-card-title">Votação Geral</span>
+            <span class="hub-card-desc">Vote entre todos os atletas (1 voto por conta Google).</span>
+          </button>
+          <button id="btn-open-votacao-academia-hub" class="hub-card hub-card-accent" type="button">
+            <span class="hub-icon" aria-hidden="true">🥋</span>
+            <span class="hub-card-title">Votação por Academia</span>
+            <span class="hub-card-desc">Escolha uma academia e vote nos atletas dela.</span>
+          </button>
+          <button id="btn-open-resultados" class="hub-card hub-card-gold" type="button">
+            <span class="hub-icon" aria-hidden="true">🏆</span>
+            <span class="hub-card-title">Resultados</span>
+            <span class="hub-card-desc">Ranking geral e ranking por academia.</span>
           </button>
         </div>
       </section>

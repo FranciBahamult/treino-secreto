@@ -42,6 +42,7 @@
 
     screens: {
       home: document.getElementById('screen-home'),
+      votacaoMenu: document.getElementById('screen-votacao-menu'),
       hub: document.getElementById('screen-hub'),
       candidatosMenu: document.getElementById('screen-candidatos-menu'),
       candidatosAcademias: document.getElementById('screen-candidatos-academias'),
@@ -54,10 +55,17 @@
       resultadosAcademiaDetalhe: document.getElementById('screen-resultados-academia-detalhe')
     },
 
-    // menu votação
-    btnBackHome: document.getElementById('btn-back-home'),
+    // menu votação (home)
+    btnBackHomeVotacao: document.getElementById('btn-back-home-votacao'),
     btnOpenVotacaoGeral: document.getElementById('btn-open-votacao-geral'),
     btnOpenVotacaoAcademia: document.getElementById('btn-open-votacao-academia'),
+
+    // hub
+    btnBackHome: document.getElementById('btn-back-home'),
+    btnOpenCandidatosMenu: document.getElementById('btn-open-candidatos-menu'),
+    btnOpenVotacaoGeralHub: document.getElementById('btn-open-votacao-geral-hub'),
+    btnOpenVotacaoAcademiaHub: document.getElementById('btn-open-votacao-academia-hub'),
+    btnOpenResultados: document.getElementById('btn-open-resultados'),
 
     // candidatos menu
     btnBackHubCandMenu: document.getElementById('btn-back-hub-cand-menu'),
@@ -1224,17 +1232,24 @@
   function bindEvents() {
     // Topbar e Home
     dom.btnBrandHome.addEventListener('click', function () { showScreen('home'); });
-    dom.btnOpenVotacaoMenu.addEventListener('click', function () { showScreen('hub'); });
+    dom.btnOpenVotacaoMenu.addEventListener('click', function () { showScreen('votacaoMenu'); });
     dom.btnOpenCandidatosTop.addEventListener('click', function () { showScreen('candidatosMenu'); });
     dom.btnOpenResultadosTop.addEventListener('click', openResultadosMenu);
-    dom.btnBackHome.addEventListener('click', function () { showScreen('home'); });
+    dom.btnBackHomeVotacao.addEventListener('click', function () { showScreen('home'); });
 
-    // Menu Votação (Geral / Por Academia)
+    // Menu Votação (a partir da Home)
     dom.btnOpenVotacaoGeral.addEventListener('click', openVotacaoGeral);
     dom.btnOpenVotacaoAcademia.addEventListener('click', openVotacaoAcademias);
 
+    // Hub (mantido como estava)
+    dom.btnBackHome.addEventListener('click', function () { showScreen('home'); });
+    dom.btnOpenCandidatosMenu.addEventListener('click', function () { showScreen('candidatosMenu'); });
+    dom.btnOpenVotacaoGeralHub.addEventListener('click', openVotacaoGeral);
+    dom.btnOpenVotacaoAcademiaHub.addEventListener('click', openVotacaoAcademias);
+    dom.btnOpenResultados.addEventListener('click', openResultadosMenu);
+
     // Candidatos Menu (Geral / Por academia)
-    dom.btnBackHubCandMenu.addEventListener('click', function () { showScreen('home'); });
+    dom.btnBackHubCandMenu.addEventListener('click', function () { showScreen('hub'); });
     dom.btnCandidatosGeral.addEventListener('click', openCandidatosGeral);
     dom.btnCandidatosAcademia.addEventListener('click', openCandidatosAcademias);
 
@@ -1265,7 +1280,7 @@
     dom.btnRemoveFoto.addEventListener('click', clearFotoPreview);
 
     // Votação por academia (lista de academias)
-    dom.btnBackHubVotarAcad.addEventListener('click', function () { showScreen('hub'); });
+    dom.btnBackHubVotarAcad.addEventListener('click', function () { showScreen('votacaoMenu'); });
     dom.btnRefreshVotarAcademias.addEventListener('click', refreshAcademiasAndCandidatos);
     dom.votarAcademySearch.addEventListener('input', function () {
       state.votarAcademySearch = dom.votarAcademySearch.value;
@@ -1280,7 +1295,7 @@
     // Votar (Geral ou Academia)
     dom.btnBackVotar.addEventListener('click', function () {
       if (isAcademiaScope()) openVotacaoAcademias();
-      else showScreen('hub');
+      else showScreen('votacaoMenu');
     });
     dom.btnRefreshVotos.addEventListener('click', refreshVoteData);
     dom.votarList.addEventListener('click', function (event) {
@@ -1290,7 +1305,7 @@
     });
 
     // Resultados Menu (Geral / Por academias)
-    dom.btnBackHubResultados.addEventListener('click', function () { showScreen('home'); });
+    dom.btnBackHubResultados.addEventListener('click', function () { showScreen('hub'); });
     dom.btnResultadosGeral.addEventListener('click', openResultadosGeral);
     dom.btnResultadosAcademias.addEventListener('click', openResultadosAcademias);
 
