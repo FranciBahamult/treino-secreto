@@ -776,7 +776,9 @@
   }
 
   function renderRankingBlock(container, candidatos, counts, emptyMessage) {
-    const list = candidatos.slice().sort(function (a, b) {
+    const list = candidatos.filter(function (c) {
+      return (Number(counts[c.id]) || 0) > 0;
+    }).slice().sort(function (a, b) {
       const va = Number(counts[a.id]) || 0;
       const vb = Number(counts[b.id]) || 0;
       if (vb !== va) return vb - va;
@@ -800,9 +802,10 @@
     const totalGeral = Object.keys(state.countsGeral).reduce(function (sum, k) {
       return sum + (Number(state.countsGeral[k]) || 0);
     }, 0);
+    const votados = state.candidatos.filter(function (c) { return (Number(state.countsGeral[c.id]) || 0) > 0; });
     setStatusBar(dom.resultadosGeralStatus, 'Ranking geral: ' + totalGeral + (totalGeral === 1 ? ' voto computado' : ' votos computados') + '.', '');
-    dom.rankingGeralCount.textContent = String(state.candidatos.length);
-    renderRankingBlock(dom.rankingGeral, state.candidatos, state.countsGeral, 'Nenhum candidato cadastrado ainda.');
+    dom.rankingGeralCount.textContent = String(votados.length);
+    renderRankingBlock(dom.rankingGeral, state.candidatos, state.countsGeral, 'Nenhum candidato com votos ainda.');
   }
 
   function renderResultadosAcademiaDetalhe() {
@@ -837,8 +840,9 @@
     }, 0);
     setStatusBar(dom.resultadosAcademiaStatus, acad.nome + ': ' + totalAcad + (totalAcad === 1 ? ' voto computado' : ' votos computados') + '.', '');
     const atletas = state.candidatos.filter(function (c) { return c.academia_id === acad.id; });
-    dom.rankingAcademiaCount.textContent = String(atletas.length);
-    renderRankingBlock(dom.rankingAcademia, atletas, state.rankingCounts, 'Nenhum atleta cadastrado nesta academia ainda.');
+    const votados = atletas.filter(function (c) { return (Number(state.rankingCounts[c.id]) || 0) > 0; });
+    dom.rankingAcademiaCount.textContent = String(votados.length);
+    renderRankingBlock(dom.rankingAcademia, atletas, state.rankingCounts, 'Nenhum atleta com votos nesta academia ainda.');
   }
 
   function renderAll() {
