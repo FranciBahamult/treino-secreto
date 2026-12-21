@@ -8,7 +8,16 @@
 
   const POLL_GERAL = 'melhores-2026';
   const BUCKET = 'candidatos-fotos';
+  const VOTING_DEADLINE = new Date(2026, 11, 25, 0, 0, 0); // Encerra após a meia-noite de 24/12/2026 (início de 25/12, horário local)
   const config = window.TREINO_SECRETO_SUPABASE || {};
+
+  function isVotingClosed() {
+    return new Date() >= VOTING_DEADLINE;
+  }
+
+  function isResultadosScreen(name) {
+    return name === 'resultadosMenu' || name === 'resultadosGeral' || name === 'resultadosAcademias' || name === 'resultadosAcademiaDetalhe';
+  }
 
   const state = {
     client: null,
@@ -161,6 +170,9 @@
   // Utilitários
   // ------------------------------------
   function showScreen(name) {
+    if (isVotingClosed() && !isResultadosScreen(name)) {
+      name = 'resultadosMenu';
+    }
     state.activeScreen = name;
     Object.keys(dom.screens).forEach(function (key) {
       if (dom.screens[key]) dom.screens[key].hidden = key !== name;
@@ -845,7 +857,41 @@
     renderRankingBlock(dom.rankingAcademia, atletas, state.rankingCounts, 'Nenhum atleta com votos nesta academia ainda.');
   }
 
+  function renderResultadosOnly() {
+    const encerrado = isVotingClosed();
+    const botoes = [
+      dom.btnOpenMelhores,
+      dom.btnOpenCandidatosTop,
+      dom.btnAuth,
+      dom.btnBackHomeVotacao,
+      dom.btnOpenVotacaoGeral,
+      dom.btnOpenVotacaoAcademia,
+      dom.btnBackHome,
+      dom.btnOpenCandidatosMenu,
+      dom.btnOpenVotacao,
+      dom.btnOpenResultados,
+      dom.btnBackHubCandMenu,
+      dom.btnCandidatosGeral,
+      dom.btnCandidatosAcademia,
+      dom.btnBackCandMenu,
+      dom.btnRefreshAcademiasCand,
+      dom.btnSalvarAcademia,
+      dom.btnBackCandidatos,
+      dom.btnRefreshCandidatos,
+      dom.btnSalvarCandidato,
+      dom.btnBackHubVotarAcad,
+      dom.btnRefreshVotarAcademias,
+      dom.btnBackVotar,
+      dom.btnRefreshVotos,
+      dom.btnBackHubResultados
+    ];
+    botoes.forEach(function (btn) { if (btn) btn.hidden = encerrado; });
+    document.querySelectorAll('[data-vote-id]').forEach(function (btn) { btn.disabled = encerrado; });
+    if (dom.userLabel) dom.userLabel.hidden = encerrado;
+  }
+
   function renderAll() {
+    renderResultadosOnly();
     renderAllAcademyLists();
     updateCandidatosUI();
     updateVotarUI();
@@ -1112,6 +1158,10 @@
   }
 
   async function handleVote(candidatoId) {
+    if (isVotingClosed()) {
+      setVoteStatus('A votação encerrou após a meia-noite de 24/12/2026. Apenas os resultados estão disponíveis.', 'warn');
+      return;
+    }
     if (!state.client) {
       alert('Configure o Supabase em supabase-config.js para votar.');
       return;
@@ -1234,7 +1284,7 @@
   // ------------------------------------
   function bindEvents() {
     // Topbar e Home
-    dom.btnBrandHome.addEventListener('click', function () { showScreen('home'); });
+    dom.btnBrandHome.addEventListener('click', function () { showScreen(isVotingClosed() ? 'resultadosMenu' : 'home'); });
     dom.btnOpenMelhores.addEventListener('click', function () { showScreen('hub'); });
     dom.btnOpenCandidatosTop.addEventListener('click', function () { showScreen('candidatosMenu'); });
     dom.btnOpenResultadosTop.addEventListener('click', openResultadosMenu);
@@ -1307,7 +1357,7 @@
     });
 
     // Resultados Menu (Geral / Por academias)
-    dom.btnBackHubResultados.addEventListener('click', function () { showScreen('hub'); });
+      dom.btnBackHubResultados.addEventListener('click', function () { showScreen(isVotingClosed() ? 'resultadosMenu' : 'hub'); });
     dom.btnResultadosGeral.addEventListener('click', openResultadosGeral);
     dom.btnResultadosAcademias.addEventListener('click', openResultadosAcademias);
 
@@ -1346,6 +1396,7 @@
   // ------------------------------------
   async function init() {
     bindEvents();
+    renderResultadosOnly();
     showScreen('home');
     setVoteStatus('Carregando...', '');
     updateCandidatosUI();
